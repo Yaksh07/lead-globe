@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lead Globe</title>
+<meta name="claude:search" content="A 3D prospecting dashboard: type a plain-language request such as SaaS companies in the USA and Canada with 1 to 50 employees, and it searches Apollo for matching companies and their decision makers. While it loads, a spinning dotted globe flies to the requested regions and drops glowing pins, with rotating business-culture facts for that region. Results appear as tilting 3D cards with company details, decision makers, email and phone reveal, web research and CSV export. Similar to a lead-generation or sales-intelligence console.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: mission control at night — calm, precise, a little cinematic.
+   IDEA: a planetarium-style targeting console; your query is a coordinate, the planet answers.
+   PICTURE: a dotted WebGL Earth with atmosphere, pins and arcs that fly to the regions you ask for.
+   COLOUR and TYPE: deep space #050b1a, signal cyan #3ee6ff, coral pins #ff5a7a; Space Grotesk + Inter.
+   LAYOUT: floating 3D console over the globe; loader centres the globe; results are a tilted card deck with a side drawer. */
+:root{color-scheme:dark;--bg:#050b1a;--bg2:#0a1630;--panel:rgba(14,28,58,.72);--line:rgba(120,200,255,.16);--ink:#e8f3ff;--mute:#8aa3c4;--cy:#3ee6ff;--co:#ff5a7a;--ok:#5cf2a8;--warn:#ffc15a}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(1200px 800px at 70% 30%,#0b1f45 0,var(--bg) 60%) fixed;color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.gro{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.01em}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+a{color:var(--cy)}
+#gl{position:fixed;inset:0;width:100%;height:100%;z-index:0;display:block;transition:opacity .8s}
+#labs{position:fixed;inset:0;pointer-events:none;z-index:1}
+.pinlab{position:absolute;transform:translate(-50%,-140%);font:600 13px "Space Grotesk";padding:3px 9px;border-radius:99px;background:rgba(5,11,26,.8);border:1px solid var(--co);color:#ffd9e1;white-space:nowrap;transition:opacity .3s}
+.top{position:fixed;top:0;left:0;right:0;z-index:20;background:linear-gradient(180deg,rgba(5,11,26,.92) 60%,rgba(5,11,26,0));display:flex;align-items:center;gap:12px;padding:14px max(4vw,16px);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font:700 19px "Space Grotesk";background:none;border:0;padding:6px 0}
+.brand i{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#bff6ff,var(--cy) 35%,#0b3a66 75%);box-shadow:0 0 18px var(--cy)}
+.pill{font-size:13px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:var(--panel);backdrop-filter:blur(8px);color:var(--mute);white-space:nowrap}
+.pill b{color:var(--ink);font-weight:600}
+.pill.ok{border-color:rgba(92,242,168,.4)}.pill.ok::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:7px;box-shadow:0 0 8px var(--ok)}
+.pill.bad::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn);margin-right:7px}
+.sp{flex:1}
+main{position:relative;z-index:5}
+.view{display:none}.view.on{display:block}
+/* home */
+#home{min-height:100vh;display:none;align-items:center;padding:110px max(5vw,16px) 60px}
+#home.on{display:flex}
+.stage{perspective:1300px;width:min(640px,100%)}
+.console{position:relative;transform-style:preserve-3d;transform:rotateX(var(--rx,6deg)) rotateY(var(--ry,-10deg));transition:transform .25s ease-out;padding:30px;border-radius:26px;background:linear-gradient(160deg,rgba(26,52,104,.78),rgba(8,18,42,.86));border:1px solid rgba(140,220,255,.25);box-shadow:0 40px 90px -30px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.12)}
+.console::before{content:"";position:absolute;inset:14px -14px -14px 14px;border-radius:26px;background:linear-gradient(160deg,rgba(62,230,255,.25),rgba(255,90,122,.12));transform:translateZ(-60px);filter:blur(18px);z-index:-1}
+.console::after{content:"";position:absolute;inset:0;border-radius:26px;transform:translateZ(-22px);background:rgba(4,10,24,.9);border:1px solid rgba(62,230,255,.18);z-index:-1}
+.console h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 10px;text-wrap:balance;transform:translateZ(40px)}
+.console p.lead{color:var(--mute);margin:0 0 22px;max-width:52ch;transform:translateZ(26px)}
+.sbox{position:relative;transform:translateZ(60px);display:flex;gap:8px;padding:8px;border-radius:18px;background:rgba(3,9,22,.9);border:1px solid rgba(62,230,255,.45);box-shadow:0 0 0 4px rgba(62,230,255,.07),0 18px 40px -12px rgba(62,230,255,.35)}
+.sbox textarea{flex:1;min-height:56px;max-height:160px;resize:none;border:0;background:none;color:var(--ink);font:16px/1.45 Inter;padding:10px 12px;outline:none}
+.go{flex:none;align-self:flex-end;min-height:48px;padding:0 20px;border:0;border-radius:13px;font:700 16px "Space Grotesk";color:#021320;background:linear-gradient(180deg,#8ff3ff,var(--cy));box-shadow:0 8px 24px -6px var(--cy),inset 0 -3px 0 rgba(0,0,0,.18);transition:transform .15s}
+.go:hover{transform:translateY(-2px)}.go:active{transform:translateY(1px)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;transform:translateZ(34px)}
+.chip{border:1px solid var(--line);background:rgba(10,24,52,.7);border-radius:99px;padding:8px 13px;font-size:14px;color:#cfe6ff;min-height:40px;transition:transform .2s,border-color .2s}
+.chip:hover{border-color:var(--cy);transform:translateZ(10px) translateY(-2px)}
+.opts{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:18px;font-size:14px;color:var(--mute);transform:translateZ(20px)}
+.opts select{background:#0b1a38;border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:40px}
+.recent{margin-top:14px;font-size:13px;color:var(--mute);transform:translateZ(16px)}
+.recent button{background:none;border:0;color:#9fdcff;text-decoration:underline dotted;padding:4px 6px}
+/* loader */
+#load{position:fixed;inset:0;z-index:10;pointer-events:none;display:none}
+#load.on{display:block}
+.ltop{position:absolute;top:84px;left:50%;transform:translateX(-50%);text-align:center;width:min(760px,92vw)}
+.ltop h2{font-size:clamp(22px,3.2vw,32px);margin:0 0 6px;line-height:1.1}
+.ltop .q{color:var(--mute);font-size:15px}
+.lbar{height:6px;border-radius:9px;background:rgba(255,255,255,.08);overflow:hidden;margin:14px auto 6px;max-width:520px}
+.lbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cy),#b7f7ff);box-shadow:0 0 14px var(--cy);transition:width .4s}
+.eta{font:500 14px "Space Grotesk";color:#bfe9ff;font-variant-numeric:tabular-nums}
+.steps{position:absolute;left:max(4vw,16px);bottom:40px;width:min(320px,44vw);pointer-events:auto}
+.step{display:flex;gap:10px;align-items:center;padding:7px 0;color:var(--mute);font-size:15px}
+.step i{width:18px;height:18px;border-radius:50%;border:2px solid rgba(255,255,255,.2);flex:none}
+.step.act{color:var(--ink)}.step.act i{border-color:var(--cy);border-top-color:transparent;animation:spin .8s linear infinite}
+.step.done{color:#bfeedd}.step.done i{background:var(--ok);border-color:var(--ok)}
+.step.err{color:#ffc8c8}.step.err i{background:var(--co);border-color:var(--co)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.factwrap{position:absolute;right:max(4vw,16px);bottom:40px;width:min(380px,46vw);perspective:900px;pointer-events:auto}
+.fact{padding:20px 22px;border-radius:18px;background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(10px);transform-origin:50% 0;animation:flipin .7s cubic-bezier(.2,.8,.2,1)}
+.fact small{display:block;color:var(--cy);font:600 13px "Space Grotesk";margin-bottom:6px}
+.fact p{margin:0;font-size:16px;line-height:1.5}
+.fact .src{margin-top:8px;font-size:13px;color:var(--mute)}
+@keyframes flipin{from{opacity:0;transform:rotateX(-80deg) translateZ(-40px)}}
+.lerr{pointer-events:auto;margin:16px auto 0;max-width:560px;padding:16px;border-radius:14px;background:rgba(60,10,24,.85);border:1px solid var(--co);text-align:left;display:none}
+.lerr.on{display:block}
+.lerr .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+/* results */
+#res{padding:84px max(4vw,16px) 80px;max-width:1320px;margin:0 auto}
+.rhead{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;margin-bottom:18px}
+.rhead h2{font-size:clamp(26px,3.6vw,40px);line-height:1.05;margin:0;text-wrap:balance}
+.rhead .q{color:var(--mute);font-size:15px;margin-top:6px}
+.mini{display:flex;gap:8px;flex:1 1 420px;padding:6px;border-radius:14px;background:rgba(3,9,22,.85);border:1px solid rgba(62,230,255,.35)}
+.mini input{flex:1;border:0;background:none;padding:10px;outline:none;font-size:16px}
+.mini .go{min-height:42px;font-size:15px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:6px 0 18px}
+.kpi{padding:14px 16px;border-radius:16px;background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(8px)}
+.kpi b{display:block;font:700 clamp(24px,3vw,34px)/1.1 "Space Grotesk";font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px;color:var(--mute)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{border:0;background:rgba(10,24,52,.7);padding:9px 14px;min-height:42px;font-size:14px}
+.seg button.on{background:var(--cy);color:#021320;font-weight:600}
+.bar input,.bar select{background:#0b1a38;border:1px solid var(--line);border-radius:12px;padding:9px 12px;min-height:42px;font-size:16px}
+.btn{border:1px solid var(--line);background:rgba(10,24,52,.8);border-radius:12px;padding:9px 14px;min-height:42px;font-size:14px;transition:border-color .2s,transform .15s}
+.btn:hover{border-color:var(--cy)}.btn.pri{background:var(--cy);color:#021320;border-color:var(--cy);font-weight:600}
+.btn:disabled{opacity:.5;cursor:default}
+.li{display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:inherit}.li i{font-style:normal;font-weight:700;background:#0a66c2;color:#fff;border-radius:4px;padding:0 5px;font-size:12px;line-height:18px}
+.li.exact{border-color:#0a66c2}.li.guess i{background:#3d5a80}
+.note{font-size:13px;color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px;perspective:1600px}
+.card{position:relative;text-align:left;padding:18px;border-radius:18px;background:linear-gradient(165deg,rgba(24,46,92,.82),rgba(9,19,42,.9));border:1px solid var(--line);transform-style:preserve-3d;transform:rotateX(var(--rx,0)) rotateY(var(--ry,0));transition:transform .2s ease-out,border-color .2s,box-shadow .2s;animation:rise .8s cubic-bezier(.2,.8,.2,1) both;box-shadow:0 24px 50px -28px rgba(0,0,0,.9);width:100%}
+.card:hover{border-color:rgba(62,230,255,.55);box-shadow:0 30px 60px -24px rgba(62,230,255,.3)}
+@keyframes rise{from{opacity:0;transform:translateY(70px) translateZ(-260px) rotateX(38deg)}}
+.card .hd{display:flex;gap:12px;align-items:center;transform:translateZ(30px)}
+.logo{width:44px;height:44px;border-radius:12px;flex:none;display:grid;place-items:center;font:700 19px "Space Grotesk";color:#021320}
+.card h3{margin:0;font-size:18px;line-height:1.2;overflow-wrap:anywhere}
+.card .dom{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+.card .meta{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 10px;transform:translateZ(18px)}
+.tag{font-size:12.5px;padding:3px 9px;border-radius:99px;background:rgba(62,230,255,.1);border:1px solid rgba(62,230,255,.22);color:#cdefff;white-space:nowrap}
+.card .desc{font-size:14px;color:#b8cbe4;margin:0 0 12px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;transform:translateZ(12px)}
+.dms{display:flex;align-items:center;gap:8px;font-size:14px;transform:translateZ(22px)}
+.av{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:600 12px Inter;background:#173a6b;border:2px solid #0a1630;margin-left:-8px}
+.av:first-child{margin-left:0}
+.empty{padding:40px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:18px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:13px}
+.tablewrap{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:6px 12px;backdrop-filter:blur(8px)}
+.more{display:flex;justify-content:center;gap:10px;margin-top:22px;flex-wrap:wrap}
+/* drawer */
+#scrim{position:fixed;inset:0;background:rgba(2,6,16,.55);z-index:30;opacity:0;pointer-events:none;transition:opacity .3s}
+#scrim.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(620px,100vw);z-index:31;background:linear-gradient(180deg,#0d1e40,#071027);border-left:1px solid rgba(62,230,255,.3);transform:perspective(1400px) rotateY(-28deg) translateX(105%);transform-origin:100% 50%;transition:transform .55s cubic-bezier(.2,.8,.2,1);overflow-y:auto;padding:24px;box-shadow:-40px 0 80px -20px rgba(0,0,0,.8)}
+.drawer.on{transform:none}
+.dx{position:sticky;top:0;float:right;width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:#0b1a38;font-size:22px;line-height:1}
+.dgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:16px 0}
+.dgrid div{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.dgrid span{display:block;font-size:12.5px;color:var(--mute)}
+.dgrid b{font-weight:600;overflow-wrap:anywhere}
+.sec{margin-top:22px}
+.sec h3{font-size:19px;margin:0 0 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.person{padding:12px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.03);margin-bottom:10px}
+.person .nm{font-weight:600}.person .tt{font-size:14px;color:var(--mute)}
+.person .ct{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center;font-size:14px}
+.person .ct code{background:rgba(62,230,255,.08);padding:3px 8px;border-radius:8px;color:#d8f6ff;font:500 14px Inter}
+.dnc{display:block;margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(255,193,90,.1);border:1px solid var(--warn);color:#ffe1a8;font-size:13px}
+.intel p{margin:.4em 0}
+.links{display:flex;flex-wrap:wrap;gap:8px}
+/* modal */
+.modal{position:fixed;inset:0;z-index:40;display:none;place-items:center;background:rgba(2,6,16,.65);padding:16px}
+.modal.on{display:grid}
+.mbox{width:min(480px,100%);padding:24px;border-radius:20px;background:#0c1c3c;border:1px solid rgba(62,230,255,.35);animation:flipin .5s cubic-bezier(.2,.8,.2,1)}
+.mbox h3{margin:0 0 8px;font-size:22px}
+.mbox ul{padding-left:18px;color:#c6d8ef;font-size:15px}
+.mbox .row{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(220%);opacity:0;z-index:50;padding:12px 18px;border-radius:12px;background:#10284f;border:1px solid var(--cy);transition:transform .3s;max-width:92vw}
+.toast.on{transform:translateX(-50%);opacity:1}
+.demo{display:inline-block;font-size:13px;color:#021320;background:var(--warn);padding:3px 10px;border-radius:99px;font-weight:600}
+.scroll{overflow-x:auto}
+@media(max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}#home{align-items:flex-end;padding-bottom:30px}}
+@media(max-width:600px){.steps{left:16px;right:16px;width:auto;bottom:auto;top:240px}.factwrap{left:16px;right:16px;width:auto;bottom:20px}.console{padding:20px}.sbox{flex-direction:column}.go{width:100%}.dgrid{grid-template-columns:minmax(0,1fr)}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+<div id="labs" aria-hidden="true"></div>
+
+<header class="top">
+  <button class="brand" id="homeBtn" aria-label="Lead Globe home"><i></i>Lead Globe</button>
+  <span class="sp"></span>
+  <span class="pill" id="credits">Apollo credits used this session: <b id="credN">0</b></span>
+  <span class="pill" id="conn">Connecting to Apollo…</span>
+</header>
+
+<main>
+  <section id="home" class="view on" aria-label="Search">
+    <div class="stage"><div class="console" id="console">
+      <h1>Who do you want to sell to?</h1>
+      <p class="lead">Describe the companies in plain words. Lead Globe reads your request, searches Apollo for matching companies and their decision makers, and lets you reveal emails and phone numbers.</p>
+      <form class="sbox" id="sform">
+        <label for="q" class="sr" style="position:absolute;left:-9999px">Search request</label>
+        <textarea id="q" rows="2" placeholder="Give me SaaS companies in USA and Canada, employee size 1-50"></textarea>
+        <button class="go" type="submit">Search</button>
+      </form>
+      <div class="chips" id="chips"></div>
+      <div class="opts">
+        <label>Companies per search <select id="per"><option>10</option><option selected>25</option><option>50</option><option>100</option></select></label>
+        <label>Decision makers <select id="sen"><option value="top" selected>Founders, C-suite, VPs, heads</option><option value="exec">Founders and C-suite only</option><option value="wide">Include directors and managers</option></select></label>
+      </div>
+      <div class="recent" id="recent"></div>
+    </div></div>
+  </section>
+
+  <section id="res" class="view" aria-label="Results">
+    <div class="rhead">
+      <div style="flex:1 1 380px">
+        <h2 id="rTitle">Results</h2>
+        <div class="q" id="rQ"></div>
+      </div>
+      <form class="mini" id="mform"><input id="q2" aria-label="New search" placeholder="Refine or start a new search"><button class="go">Search</button></form>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <div class="bar">
+      <div class="seg" role="tablist"><button id="vC" class="on">Companies</button><button id="vP">Decision makers</button></div>
+      <input id="flt" placeholder="Filter results" aria-label="Filter results">
+      <select id="sort" aria-label="Sort"><option value="rel">Best match</option><option value="name">Name A–Z</option><option value="emp">Employees, most first</option><option value="empA">Employees, fewest first</option><option value="new">Founded, newest first</option><option value="dm">Most decision makers</option></select>
+      <span class="sp"></span>
+      <button class="btn" id="csvCopy">Copy CSV</button>
+      <button class="btn pri" id="csvDl" hidden>Download CSV</button>
+    </div>
+    <div id="out"></div>
+    <div class="more" id="more"></div>
+    <p class="note" style="margin-top:28px">Company and contact data come from your Apollo account. Last names stay partly hidden until you reveal a person. Check consent and anti-spam rules (CAN-SPAM, CASL, GDPR) before outreach.</p>
+  </section>
+</main>
+
+<div id="load" aria-live="polite">
+  <div class="ltop">
+    <h2 id="lTitle">Locating your market…</h2>
+    <div class="q" id="lQ"></div>
+    <div class="lbar"><i id="lbar"></i></div>
+    <div class="eta" id="eta">Estimated time: calculating</div>
+    <div class="lerr" id="lerr"></div>
+  </div>
+  <div class="steps" id="steps"></div>
+  <div class="factwrap"><div class="fact" id="fact"></div></div>
+</div>
+
+<div id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Company details"></aside>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mT"><div class="mbox" id="mbox"></div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const surl=u=>{u=String(u||'').trim();if(!u)return'';if(/^http:\/\//i.test(u))u='https://'+u.slice(7);if(!/^https:\/\//i.test(u)){if(/^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u))u='https://'+u;else return''}return u};
+const host=u=>{try{return new URL(surl(u)).hostname.replace(/^www\./,'')}catch{return''}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const fmt=n=>n==null||n===''?'—':Number(n).toLocaleString();
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const store={get(k,d){try{const v=localStorage.getItem('lg:'+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem('lg:'+k,JSON.stringify(v))}catch{}}};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),3200)};
+
+/* ---------- geography ---------- */
+const GEO=[
+['United States',39.8,-98.6,'us',['usa','u.s.a','u.s.','united states','america','US','USA','US-based']],
+['Canada',56.1,-106.3,'ca',['canada','canadian']],['United Kingdom',54,-2.5,'uk',['uk','u.k.','united kingdom','britain','great britain','england','UK']],
+['Ireland',53.4,-8.2,'eu',['ireland']],['Germany',51.2,10.4,'eu',['germany','german','dach']],['France',46.6,2.2,'eu',['france','french']],
+['Netherlands',52.1,5.3,'eu',['netherlands','holland','dutch']],['Spain',40.4,-3.7,'eu',['spain']],['Italy',42.8,12.6,'eu',['italy']],
+['Sweden',62,15,'eu',['sweden']],['Norway',61,8.5,'eu',['norway']],['Denmark',56,9.5,'eu',['denmark']],['Finland',64,26,'eu',['finland']],
+['Switzerland',46.8,8.2,'eu',['switzerland']],['Austria',47.5,14.5,'eu',['austria']],['Belgium',50.6,4.6,'eu',['belgium']],
+['Poland',52,19.1,'eu',['poland']],['Portugal',39.6,-8,'eu',['portugal']],['Europe',50,10,'eu',['europe','european','eu','EU']],
+['India',21,78.9,'in',['india','indian']],['Australia',-25.3,133.8,'au',['australia','aussie','anz']],['New Zealand',-41,174,'au',['new zealand']],
+['United Arab Emirates',24,54,'me',['uae','united arab emirates','UAE']],['Saudi Arabia',23.9,45.1,'me',['saudi','saudi arabia','ksa']],['Israel',31,35,'me',['israel']],
+['Qatar',25.3,51.2,'me',['qatar']],['Singapore',1.35,103.8,'sea',['singapore']],['Malaysia',4.2,102,'sea',['malaysia']],['Indonesia',-2.5,118,'sea',['indonesia']],
+['Philippines',12.9,121.8,'sea',['philippines']],['Vietnam',14.1,108.3,'sea',['vietnam']],['Thailand',15.9,101,'sea',['thailand']],
+['Brazil',-14.2,-51.9,'latam',['brazil']],['Mexico',23.6,-102.5,'latam',['mexico']],['Argentina',-38.4,-63.6,'latam',['argentina']],
+['Chile',-35.7,-71.5,'latam',['chile']],['Colombia',4.6,-74.3,'latam',['colombia']],['Japan',36.2,138.3,'jp',['japan','japanese']],
+['South Korea',35.9,127.8,'global',['south korea','korea']],['China',35.9,104.2,'global',['china']],['South Africa',-30.6,22.9,'global',['south africa']],
+['Nigeria',9.1,8.7,'global',['nigeria']],['Kenya',0,37.9,'global',['kenya']],
+['California',36.8,-119.4,'us',['california']],['New York',42.9,-75.5,'us',['new york state']],['Texas',31,-99.9,'us',['texas']],['Florida',27.7,-81.7,'us',['florida']],
+['Washington',47.4,-120.7,'us',['washington state']],['Massachusetts',42.4,-71.8,'us',['massachusetts']],['Illinois',40,-89.2,'us',['illinois']],
+['Colorado',39,-105.5,'us',['colorado']],['Georgia',32.7,-83.4,'us',['georgia state']],['Utah',39.3,-111.7,'us',['utah']],
+['San Francisco, California',37.77,-122.42,'us',['san francisco','sf bay area','bay area','silicon valley']],['New York, New York',40.71,-74.0,'us',['new york city','nyc','new york']],
+['Austin, Texas',30.27,-97.74,'us',['austin']],['Boston, Massachusetts',42.36,-71.06,'us',['boston']],['Seattle, Washington',47.61,-122.33,'us',['seattle']],
+['Chicago, Illinois',41.88,-87.63,'us',['chicago']],['Los Angeles, California',34.05,-118.24,'us',['los angeles','la']],['Miami, Florida',25.76,-80.19,'us',['miami']],
+['Ontario',50,-85,'ca',['ontario']],['British Columbia',53.7,-127.6,'ca',['british columbia']],['Quebec',52.9,-73.5,'ca',['quebec']],['Alberta',53.9,-116.6,'ca',['alberta']],
+['Toronto, Ontario',43.65,-79.38,'ca',['toronto']],['Vancouver, British Columbia',49.28,-123.12,'ca',['vancouver']],['Montreal, Quebec',45.5,-73.57,'ca',['montreal']],
+['London, United Kingdom',51.51,-0.13,'uk',['london']],['Berlin, Germany',52.52,13.4,'eu',['berlin']],['Paris, France',48.86,2.35,'eu',['paris']],
+['Amsterdam, Netherlands',52.37,4.9,'eu',['amsterdam']],['Dublin, Ireland',53.35,-6.26,'eu',['dublin']],['Bengaluru, India',12.97,77.59,'in',['bangalore','bengaluru']],
+['Mumbai, India',19.08,72.88,'in',['mumbai']],['Delhi, India',28.61,77.21,'in',['delhi','ncr','gurgaon','gurugram','noida']],['Pune, India',18.52,73.86,'in',['pune']],
+['Hyderabad, India',17.39,78.49,'in',['hyderabad']],['Ahmedabad, India',23.02,72.57,'in',['ahmedabad']],['Sydney, Australia',-33.87,151.21,'au',['sydney']],
+['Melbourne, Australia',-37.81,144.96,'au',['melbourne']],['Dubai, United Arab Emirates',25.2,55.27,'me',['dubai']],['Tel Aviv, Israel',32.08,34.78,'me',['tel aviv']],
+['Sao Paulo, Brazil',-23.55,-46.63,'latam',['sao paulo','são paulo']],['Tokyo, Japan',35.68,139.69,'jp',['tokyo']]];
+const geoBy=n=>{n=String(n||'').toLowerCase();return GEO.find(g=>g[0].toLowerCase()===n)||GEO.find(g=>g[0].toLowerCase().split(',')[0]===n)||GEO.find(g=>g[4].some(a=>a.toLowerCase()===n))};
+function findGeo(q){
+  const hits=[];
+  for(const g of GEO){for(const a of g[4]){const cs=a===a.toUpperCase()&&/[A-Z]/.test(a);
+    const re=new RegExp('(^|[^\\w])'+a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\w])',cs?'':'i');
+    if(re.test(q)){hits.push(g);break}}}
+  // drop a broader hit when a narrower city/state of the same region also matched (keep countries though)
+  return hits.filter((g,i)=>!(g[0]==='New York'&&hits.some(h=>h[0].startsWith('New York,'))));
+}
+
+/* ---------- region facts ---------- */
+const F={
+us:[['Fact','Small businesses make up 99.9% of all US businesses.','US SBA Office of Advocacy'],
+ ['Culture','Americans are "low-context" communicators: buyers expect the point first and the detail after. Lead with the outcome.','Erin Meyer, The Culture Map'],
+ ['Psychology','The US scores 91 of 100 on Hofstede\'s individualism index, among the highest measured. Pitch the personal win as well as the company win.','Hofstede cultural dimensions'],
+ ['Fact','Pew Research (2023) found nearly half of US workers take less paid time off than their employer offers. Busy buyers reward short, skimmable emails.','Pew Research Center'],
+ ['Selling tip','In US companies under 50 people, the founder or CEO usually signs software purchases. Go to the top first.','Common SMB sales practice'],
+ ['Compliance','CAN-SPAM allows cold B2B email in the US if you include a real address, honest subject lines and a working opt-out.','US FTC']],
+ca:[['Fact','About 98% of Canadian employer businesses have fewer than 100 employees.','ISED Key Small Business Statistics'],
+ ['Compliance','Canada\'s anti-spam law (CASL) requires consent for commercial email, stricter than US rules. Check your basis before emailing Canadian leads.','CRTC / CASL'],
+ ['Culture','Canadian business culture prizes politeness and consensus. A collaborative pitch usually lands better than a hard close.','Cross-cultural business guides'],
+ ['Fact','In Quebec, the Charter of the French Language makes French the normal language of business. Offer French material.','Government of Quebec'],
+ ['Psychology','Canadian buyers often loop in their team before deciding. Give them a one-page summary they can forward.','Common sales practice']],
+uk:[['Fact','SMEs account for over 99% of UK businesses.','UK Department for Business and Trade'],
+ ['Compliance','Under PECR you may email corporate addresses without prior consent if you offer an opt-out, but sole traders count as individuals.','UK ICO'],
+ ['Culture','British business talk runs on understatement: "quite interesting" can mean "not for us". Read between the lines.','Erin Meyer, The Culture Map'],
+ ['Psychology','UK buyers tend to distrust hard selling and hype. Modest claims backed by evidence build credibility faster.','Cross-cultural business guides']],
+eu:[['Fact','SMEs make up 99% of all businesses in the EU.','European Commission'],
+ ['Compliance','GDPR covers the business emails of named people in the EU. Document a legitimate-interest basis before outreach.','GDPR Art. 6(1)(f)'],
+ ['Psychology','Germany scores 65 on Hofstede\'s uncertainty avoidance. German buyers want data, detail and certifications before committing.','Hofstede cultural dimensions'],
+ ['Culture','In the Netherlands, directness is a courtesy. Expect blunt feedback, and feel free to give it back.','Erin Meyer, The Culture Map'],
+ ['Timing','Much of southern Europe slows down in August. Plan big pushes for September.','Common business calendar']],
+in:[['Fact','India has over 63 million micro, small and medium enterprises by government estimates.','Ministry of MSME'],
+ ['Culture','Relationships come first: a warm introduction or referral opens more doors than a cold pitch.','Cross-cultural business guides'],
+ ['Psychology','Final sign-off often sits with the founder or promoter, even when a manager runs the evaluation. Map both.','Common sales practice'],
+ ['Compliance','India\'s Digital Personal Data Protection Act 2023 sets consent rules for processing personal data.','DPDP Act 2023'],
+ ['Fact','Bengaluru is often called India\'s Silicon Valley and hosts a large share of the country\'s SaaS startups.','Industry reports']],
+au:[['Compliance','Australia\'s Spam Act 2003 requires consent, clear sender details and an unsubscribe in every commercial email.','ACMA'],
+ ['Fact','Small businesses make up about 97% of Australian businesses.','ASBFEO / ABS'],
+ ['Culture','Australians are wary of hype and status. Plain, modest language and a bit of humour build trust.','Cross-cultural business guides']],
+me:[['Fact','The UAE moved to a Monday-to-Friday working week in 2022; Saudi Arabia works Sunday to Thursday.','UAE government; Saudi labour calendar'],
+ ['Culture','Trust is personal in the Gulf. Repeat contact and in-person meetings outweigh one strong email.','Cross-cultural business guides'],
+ ['Timing','Working hours are usually shortened during Ramadan. Time outreach around it.','Regional labour rules']],
+sea:[['Compliance','Singapore\'s PDPA includes a Do Not Call registry for phone and text marketing.','Singapore PDPC'],
+ ['Fact','SMEs make up about 99% of enterprises in Singapore.','Singapore Department of Statistics'],
+ ['Culture','"Face" matters across much of Southeast Asia: avoid putting a prospect on the spot in a group setting.','Cross-cultural business guides']],
+latam:[['Compliance','Brazil\'s LGPD data protection law is closely modelled on GDPR.','LGPD, Law 13.709/2018'],
+ ['Culture','WhatsApp is a primary business channel across Latin America; many buyers answer it faster than email.','Regional usage surveys'],
+ ['Psychology','Relationship before deal: expect personal conversation before business talk.','Cross-cultural business guides']],
+jp:[['Culture','Japanese decisions often follow nemawashi, quiet consensus-building before the formal meeting.','Japanese business practice'],
+ ['Psychology','Japan scores 92 on Hofstede\'s uncertainty avoidance, one of the highest. Detailed documentation reassures buyers.','Hofstede cultural dimensions'],
+ ['Culture','Business cards (meishi) are offered with both hands and read carefully, never pocketed straight away.','Japanese business etiquette']],
+global:[['Research','Gartner found B2B buyers spend only about 17% of their buying time meeting potential suppliers. Your content does most of the selling.','Gartner'],
+ ['Psychology','Loss aversion: people weigh losses roughly twice as heavily as equal gains. Frame what a prospect risks by waiting.','Kahneman and Tversky, Prospect Theory'],
+ ['Psychology','The mere-exposure effect: people come to prefer what they have seen before. Multi-touch sequences build familiarity.','Zajonc, 1968'],
+ ['Psychology','Reciprocity: giving something useful first, such as a benchmark or an insight, raises the odds of a reply.','Robert Cialdini, Influence'],
+ ['Psychology','Social proof: a named peer in the prospect\'s own industry persuades more than a generic claim.','Robert Cialdini, Influence']]};
+const RNAME={us:'US companies',ca:'Canadian companies',uk:'UK companies',eu:'European companies',in:'Indian companies',au:'Australian companies',me:'Middle Eastern companies',sea:'Southeast Asian companies',latam:'Latin American companies',jp:'Japanese companies',global:'B2B buyers'};
+let factT=0,factList=[],factI=0;
+function startFacts(regions){
+  const rs=[...new Set(regions.length?regions:['global'])];
+  factList=[];rs.forEach(r=>(F[r]||[]).forEach(f=>factList.push([r,...f])));
+  F.global.forEach(f=>factList.push(['global',...f]));
+  for(let i=factList.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[factList[i],factList[j]]=[factList[j],factList[i]]}
+  // regional facts first
+  factList.sort((a,b)=>(a[0]==='global')-(b[0]==='global'));
+  factI=0;showFact();clearInterval(factT);factT=setInterval(showFact,6500);
+}
+function showFact(){if(!factList.length)return;const [r,k,t,s]=factList[factI++%factList.length];const el=$('#fact');
+  el.style.animation='none';el.offsetHeight;el.style.animation='';
+  el.innerHTML=`<small>${esc(k)} · ${esc(RNAME[r]||'B2B buyers')}</small><p>${esc(t)}</p><div class="src">Source: ${esc(s)}</div>`}
+
+/* ---------- query parsing ---------- */
+const SEN={top:['owner','founder','c_suite','partner','vp','head'],exec:['owner','founder','c_suite'],wide:['owner','founder','c_suite','partner','vp','head','director','manager']};
+const KW=['saas','b2b saas','fintech','healthtech','edtech','proptech','insurtech','martech','legaltech','hr tech','ai','artificial intelligence','machine learning','cybersecurity','ecommerce','e-commerce','marketplace','logistics','manufacturing','real estate','construction','healthcare','biotech','dental','restaurants','hospitality','marketing agency','digital agency','agency','consulting','accounting','law firm','legal','recruiting','staffing','it services','software development','devops','cloud','data analytics','blockchain','crypto','gaming','media','nonprofit','education','retail','automotive','energy','solar','clean tech','climate','insurance','banking','travel','fitness','food','beverage','fashion','telecom','iot','robotics','hardware','payments','crm','analytics'];
+function localParse(q){
+  const geos=findGeo(q);
+  const locs=geos.map(g=>g[0]);
+  let sizes=[];const m=q.match(/(\d[\d,]*)\s*(?:-|–|to)\s*(\d[\d,]*)\s*(?:\+)?\s*(?:employees?|staff|people|emp|headcount|team)?/i);
+  const sizeCtx=/employee|staff|headcount|size|team|people/i.test(q);
+  if(m&&sizeCtx)sizes=[`${+m[1].replace(/,/g,'')},${+m[2].replace(/,/g,'')}`];
+  else{const u=q.match(/(?:under|less than|fewer than|below|<)\s*(\d+)\s*(?:employees|staff|people)/i);if(u)sizes=[`1,${u[1]}`];
+    const o=q.match(/(?:over|more than|above|>)\s*(\d+)\s*(?:employees|staff|people)/i);if(o)sizes=[`${+o[1]+1},1000000`]}
+  const ql=q.toLowerCase();let tags=KW.filter(k=>new RegExp('(^|[^\\w])'+k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'([^\\w]|$)').test(ql));
+  tags=tags.filter(t=>!tags.some(o=>o!==t&&o.includes(t)));
+  if(!tags.length){const mm=q.match(/(?:give me|find|show|list|get)?\s*(?:all\s+)?(?:the\s+)?([a-z0-9 &\-]+?)\s+(?:companies|firms|businesses|startups|agencies)/i);
+    if(mm){const w=mm[1].replace(/\b(give|me|find|show|list|get|all|top|best|some)\b/gi,'').trim();if(w)tags=[w.toLowerCase()]}}
+  const titles=[];const TT=['ceo','cto','cfo','coo','cmo','cro','founder','head of sales','head of marketing','vp of sales','vp sales','vp marketing','marketing director','sales director','hr director','head of hr','head of engineering','vp engineering','product manager','procurement'];
+  TT.forEach(t=>{if(new RegExp('\\b'+t+'\\b','i').test(q))titles.push(t)});
+  const regions=[...new Set(geos.map(g=>g[3]))];
+  return {summary:q.trim(),locs,sizes,tags,titles,pins:geos.map(g=>({label:g[0].split(',')[0],lat:g[1],lon:g[2]})),regions};
+}
+const PARSE=q=>`Convert this B2B lead search request into Apollo.io company-search filters. Reply with JSON only, no prose:
+{"summary": "short restatement, under 12 words",
+ "organization_locations": ["Apollo location strings: countries like 'United States', states like 'California', or 'City, State'"],
+ "employee_ranges": ["min,max" strings, e.g. "1,50"; empty if not stated],
+ "keyword_tags": ["1 to 4 lowercase industry or keyword tags, e.g. 'saas'"],
+ "person_titles": ["only roles the user named; else empty"],
+ "revenue_min": null, "revenue_max": null, "founded_min": null, "founded_max": null,
+ "pins": [{"label":"name","lat":0,"lon":0}],
+ "regions": ["one or more of us, ca, uk, eu, in, au, me, sea, latam, jp, global"]}
+Request: ${JSON.stringify(q)}`;
+function merge(p,a){if(!a||typeof a!=='object')return p;const arr=v=>Array.isArray(v)?v.filter(x=>typeof x==='string'&&x.trim()).map(x=>x.trim()).slice(0,12):[];
+  const out={...p};const L=arr(a.organization_locations);if(L.length)out.locs=L;const Z=arr(a.employee_ranges).filter(z=>/^\d+,\d+$/.test(z));if(Z.length)out.sizes=Z;
+  const T=arr(a.keyword_tags);if(T.length)out.tags=T.map(t=>t.toLowerCase());const TI=arr(a.person_titles);if(TI.length)out.titles=TI;
+  if(typeof a.summary==='string')out.summary=a.summary.slice(0,120);
+  ['revenue_min','revenue_max','founded_min','founded_max'].forEach(k=>{if(Number.isFinite(+a[k])&&a[k]!==null&&a[k]!=='')out[k]=+a[k]});
+  const R=arr(a.regions).filter(r=>F[r]);if(R.length)out.regions=R;
+  const pins=[];for(const l of out.locs){const g=geoBy(l)||geoBy(l.split(',')[0]);if(g)pins.push({label:l.split(',')[0],lat:g[1],lon:g[2]});
+    else{const ap=(a.pins||[]).find(x=>x&&typeof x.label==='string'&&l.toLowerCase().includes(x.label.toLowerCase().split(',')[0]));if(ap&&isFinite(ap.lat)&&isFinite(ap.lon))pins.push({label:l.split(',')[0],lat:+ap.lat,lon:+ap.lon})}}
+  if(pins.length)out.pins=pins;return out}
+
+/* ---------- capabilities ---------- */
+let mcp=null,sample=null,downloads=null,mode='connecting';
+const AP='Apollo.io',TF='TinyFish';
+const meta={_model:'unknown',_effort:'unknown',_rationale:'Lead dashboard search requested by the viewer'};
+function setConn(t,cls){const c=$('#conn');c.className='pill '+(cls||'');c.textContent=t}
+(async()=>{
+  const C=window.claude;
+  if(!C||!C.use){mode='offline';setConn('Apollo not reachable here · demo available','bad');return}
+  C.use('sample').then(s=>{sample=s}).catch(()=>{});
+  C.use('downloads').then(d=>{downloads=d;if(d)$('#csvDl').hidden=false}).catch(()=>{});
+  try{mcp=await C.use('mcp')}catch{mcp=null}
+  if(!mcp){mode='offline';setConn('Apollo not reachable here · demo available','bad');return}
+  try{const l=await mcp.listTools(AP);const s=l.servers&&l.servers[0];
+    if(!s||!s.tools.length){mode='offline';setConn('Add Apollo.io in claude.ai Settings → Connectors','bad');return}
+    if(s.authStatus==='needs_reauth'){mode='offline';setConn('Reconnect Apollo.io in claude.ai Settings','bad');return}
+    mode='live';setConn('Apollo connected','ok')}
+  catch(e){mode='live';setConn('Apollo ready','ok')}
+})();
+function errText(e){const c=e&&e.code;return({
+  needs_reauth:'Your Apollo connection has expired. Reconnect Apollo.io in claude.ai Settings → Connectors, then try again.',
+  server_not_connected:'Apollo.io is not connected for you. Add it in claude.ai Settings → Connectors.',
+  selection_required:'You have more than one Apollo connector. Choose one in the prompt claude.ai shows, then search again.',
+  not_in_manifest:'Apollo access was turned off for this page. Allow it from the page\'s connector prompt to search.',
+  blocked_by_policy:'This Apollo tool is not available for your account from this page.',
+  approval_required:'This search needs your approval. Click Search again and choose Allow when claude.ai asks.',
+  server_unavailable:'Apollo did not answer in time. Wait a moment and try again.',
+  response_too_large:'Apollo returned more data than the page can take. Lower "Companies per search" and try again.',
+  tool_error:'Apollo reported a problem: '+String(e&&e.message||'').slice(0,240),
+  held_export:String(e&&e.message||'Connectors cannot run on this copy of the page.')}[c]||('Something went wrong ('+(c||'error')+'). '+String(e&&e.message||'').slice(0,200)))}
+let creds=0;try{creds=+sessionStorage.getItem('lgc')||0}catch{}
+const addCred=n=>{creds+=n;$('#credN').textContent=creds;try{sessionStorage.setItem('lgc',creds)}catch{}};
+$('#credN').textContent=creds;
+const call=async(tool,input)=>{const r=await mcp.callTool(AP,tool,{...input,...meta});return r.payload};
+
+/* ---------- modal ---------- */
+function ask(title,html,okLabel){return new Promise(res=>{const m=$('#modal');$('#mbox').innerHTML=`<h3 id="mT">${esc(title)}</h3>${html}<div class="row"><button class="btn" id="mNo">Cancel</button><button class="btn pri" id="mOk">${esc(okLabel)}</button></div>`;
+  m.classList.add('on');$('#mOk').focus();const done=v=>{m.classList.remove('on');res(v)};$('#mOk').onclick=()=>done(true);$('#mNo').onclick=()=>done(false);m.onclick=e=>{if(e.target===m)done(false)}})}
+
+/* ---------- 3D globe ---------- */
+const GL={ok:false};const D=Math.PI/180;
+function ll2v(lat,lon,r){const p=(90-lat)*D,t=(lon+180)*D;return new THREE.Vector3(-r*Math.sin(p)*Math.cos(t),r*Math.cos(p),r*Math.sin(p)*Math.sin(t))}
+function initGlobe(){
+  if(!window.THREE)return;
+  try{
+  const cv=$('#gl');const R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));
+  const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.1,200);cam.position.z=6.4;
+  const holder=new THREE.Group(),tilt=new THREE.Group(),spin=new THREE.Group();holder.add(tilt);tilt.add(spin);scene.add(holder);
+  spin.add(new THREE.Mesh(new THREE.SphereGeometry(1,64,64),new THREE.MeshBasicMaterial({color:0x07152e})));
+  const wire=new THREE.Mesh(new THREE.SphereGeometry(1.002,36,18),new THREE.MeshBasicMaterial({color:0x1b4a7a,wireframe:true,transparent:true,opacity:.12}));spin.add(wire);
+  const glow=new THREE.Mesh(new THREE.SphereGeometry(1.22,64,64),new THREE.ShaderMaterial({transparent:true,side:THREE.BackSide,blending:THREE.AdditiveBlending,depthWrite:false,
+    vertexShader:'varying vec3 n;void main(){n=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:'varying vec3 n;void main(){float i=pow(.7-dot(n,vec3(0,0,1.)),3.)*.7;gl_FragColor=vec4(.24,.85,1.,1.)*i;}'}));holder.add(glow);
+  const dc=document.createElement('canvas');dc.width=dc.height=32;const dx=dc.getContext('2d');const gr=dx.createRadialGradient(16,16,0,16,16,16);gr.addColorStop(0,'#fff');gr.addColorStop(.4,'rgba(255,255,255,.9)');gr.addColorStop(1,'rgba(255,255,255,0)');dx.fillStyle=gr;dx.fillRect(0,0,32,32);
+  const dotTex=new THREE.CanvasTexture(dc);
+  fetch('land.json').then(r=>r.json()).then(a=>{const n=a.length/2,pos=new Float32Array(n*3),col=new Float32Array(n*3);
+    for(let i=0;i<n;i++){const v=ll2v(a[2*i],a[2*i+1],1.006);pos.set([v.x,v.y,v.z],3*i);const k=.55+.45*Math.random();col.set([.25*k,.8*k,1*k],3*i)}
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(col,3));
+    spin.add(new THREE.Points(g,new THREE.PointsMaterial({size:.024,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,alphaTest:.05})));wire.material.opacity=.06}).catch(()=>{wire.material.opacity=.25});
+  const sn=1800,sp=new Float32Array(sn*3);for(let i=0;i<sn;i++){const v=new THREE.Vector3().randomDirection?new THREE.Vector3().randomDirection():new THREE.Vector3(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize();v.multiplyScalar(30+Math.random()*50);sp.set([v.x,v.y,v.z],i*3)}
+  const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.BufferAttribute(sp,3));const stars=new THREE.Points(sg,new THREE.PointsMaterial({size:.18,map:dotTex,color:0x9fd8ff,transparent:true,opacity:.7,depthWrite:false}));scene.add(stars);
+  const pins=new THREE.Group();spin.add(pins);const sparks=new THREE.Group();spin.add(sparks);
+  Object.assign(GL,{ok:true,R,scene,cam,holder,tilt,spin,pins,sparks,stars,dotTex,pinData:[],arcs:[],t:{x:0,y:0,s:1,z:6.4,rx:.35,ry:0,auto:true},mx:0,my:0});
+  addEventListener('resize',sizeGL);sizeGL();addEventListener('pointermove',e=>{GL.mx=e.clientX/innerWidth-.5;GL.my=e.clientY/innerHeight-.5});
+  requestAnimationFrame(tick);
+  }catch(e){GL.ok=false}
+}
+function sizeGL(){if(!GL.ok)return;GL.R.setSize(innerWidth,innerHeight,false);GL.cam.aspect=innerWidth/innerHeight;GL.cam.updateProjectionMatrix();layoutGL(GL.mode||'home')}
+function layoutGL(m){if(!GL.ok)return;GL.mode=m;const a=innerWidth/innerHeight,t=GL.t;const hh=Math.tan(20*D)*6.4,hw=hh*a;
+  if(m==='home'){if(innerWidth>900){t.x=hw*.42;t.y=0;t.s=1.25}else{t.x=0;t.y=hh*.42;t.s=.9}t.z=6.4;t.auto=true}
+  if(m==='loading'){t.x=0;t.y=innerWidth<600?hh*.05:-.1;t.s=1;t.auto=false}
+  if(m==='results'){t.x=hw-.9;t.y=hh-1.1;t.s=.62;t.z=6.4;t.auto=true}
+  $('#gl').style.opacity=m==='results'?.55:1}
+function focusPins(pins){if(!GL.ok)return;const t=GL.t;if(!pins.length){t.auto=true;t.z=6.4;return}
+  const v=new THREE.Vector3();pins.forEach(p=>v.add(ll2v(p.lat,p.lon,1)));if(v.length()<.01)v.set(0,0,1);v.normalize();
+  const lat=Math.asin(v.y)/D;const az=Math.atan2(v.x,v.z);let target=-az;const cur=GL.spin.rotation.y;target=cur+((((target-cur)%(2*Math.PI))+3*Math.PI)%(2*Math.PI)-Math.PI);
+  t.ry=target;t.rx=lat*D;let spread=0;pins.forEach(p=>{spread=Math.max(spread,ll2v(p.lat,p.lon,1).angleTo(v))});
+  t.z=innerWidth<600?5.6:Math.max(3.3,Math.min(5.8,3.4+spread*3.2));t.auto=false}
+function setPins(list){if(!GL.ok)return;const P=GL.pins;while(P.children.length)P.remove(P.children[0]);GL.arcs.forEach(a=>GL.spin.remove(a.line));GL.arcs=[];GL.pinData=[];$('#labs').innerHTML='';
+  list.forEach((p,i)=>{const n=ll2v(p.lat,p.lon,1).normalize();const g=new THREE.Group();g.position.copy(n.clone().multiplyScalar(1.005));g.lookAt(n.clone().multiplyScalar(2));
+    const beam=new THREE.Mesh(new THREE.CylinderGeometry(.006,.006,1,8),new THREE.MeshBasicMaterial({color:0xff5a7a,transparent:true,opacity:.9}));beam.rotation.x=Math.PI/2;beam.scale.y=.001;g.add(beam);
+    const head=new THREE.Mesh(new THREE.SphereGeometry(.022,16,16),new THREE.MeshBasicMaterial({color:0xffc2cf}));g.add(head);
+    const ring=new THREE.Mesh(new THREE.RingGeometry(.03,.04,40),new THREE.MeshBasicMaterial({color:0xff5a7a,transparent:true,side:THREE.DoubleSide}));g.add(ring);
+    P.add(g);const lab=document.createElement('div');lab.className='pinlab';lab.textContent=p.label;$('#labs').appendChild(lab);
+    GL.pinData.push({g,beam,head,ring,lab,born:performance.now()+i*350,n})});
+  for(let i=0;i<list.length-1&&list.length>1;i++){const a=ll2v(list[i].lat,list[i].lon,1.01),b=ll2v(list[i+1].lat,list[i+1].lon,1.01);
+    const mid=a.clone().add(b).multiplyScalar(.5);const h=1+a.distanceTo(b)*.45;mid.normalize().multiplyScalar(h);
+    const pts=new THREE.QuadraticBezierCurve3(a,mid,b).getPoints(80);const geo=new THREE.BufferGeometry().setFromPoints(pts);geo.setDrawRange(0,0);
+    const line=new THREE.Line(geo,new THREE.LineBasicMaterial({color:0x3ee6ff,transparent:true,opacity:.9}));GL.spin.add(line);GL.arcs.push({line,geo,born:performance.now()+600+i*400})}
+  focusPins(list)}
+function setSparks(cos){if(!GL.ok)return;const S=GL.sparks;while(S.children.length)S.remove(S.children[0]);const pos=[];
+  cos.forEach(c=>{const g=geoBy(c.state)||geoBy(c.city)||geoBy(c.country);if(!g)return;const j=g[3]==='global'||g[0].length>14?1.5:3;
+    const v=ll2v(g[1]+(Math.random()-.5)*j,g[2]+(Math.random()-.5)*j*1.4,1.012);pos.push(v.x,v.y,v.z)});
+  if(!pos.length)return;const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  S.add(new THREE.Points(geo,new THREE.PointsMaterial({size:.06,map:GL.dotTex,color:0xffe08a,transparent:true,depthWrite:false})))}
+const lerp=(a,b,k)=>a+(b-a)*k;
+let lastT=0;function tick(now){if(!GL.ok)return;const dt=Math.min(1,Math.max(0,(now-(lastT||now))/1000));lastT=now;const f=dt*60;const t=GL.t,h=GL.holder,k=RM?1:1-Math.pow(.95,f);
+  h.position.x=lerp(h.position.x,t.x,k);h.position.y=lerp(h.position.y,t.y,k);const s=lerp(h.scale.x,t.s,k);h.scale.set(s,s,s);
+  GL.cam.position.z=lerp(GL.cam.position.z,t.z,k*.8);
+  if(t.auto){GL.spin.rotation.y+=RM?0:.0016*f;GL.tilt.rotation.x=lerp(GL.tilt.rotation.x,.35,1-Math.pow(.97,f))}
+  else{GL.spin.rotation.y=lerp(GL.spin.rotation.y,t.ry,k*.9);GL.tilt.rotation.x=lerp(GL.tilt.rotation.x,t.rx,k*.9)}
+  h.rotation.y=lerp(h.rotation.y,GL.mx*.25,k*.8);h.rotation.x=lerp(h.rotation.x,GL.my*.15,k*.8);GL.stars.rotation.y+=RM?0:.0002*f;
+  const camDir=new THREE.Vector3();
+  GL.pinData.forEach(p=>{const age=Math.max(0,(now-p.born)/1000);const grow=Math.min(1,age/.9);
+    p.beam.scale.y=Math.max(.001,grow*.32);p.beam.position.z=grow*.16;p.head.position.z=grow*.32;
+    const ph=(age*.8)%1;p.ring.scale.setScalar(1+ph*3.2);p.ring.material.opacity=age>0?(1-ph):0;
+    const wp=new THREE.Vector3();p.head.getWorldPosition(wp);const nw=p.n.clone().applyQuaternion(GL.spin.getWorldQuaternion(new THREE.Quaternion()));
+    camDir.copy(GL.cam.position).sub(wp).normalize();const vis=nw.dot(camDir)>.05&&age>.6&&GL.mode==='loading';
+    const sc=wp.clone().project(GL.cam);p.lab.style.left=((sc.x+1)/2*innerWidth)+'px';p.lab.style.top=((1-sc.y)/2*innerHeight)+'px';p.lab.style.opacity=vis?1:0});
+  GL.arcs.forEach(a=>{const age=(now-a.born)/1400;a.geo.setDrawRange(0,Math.max(0,Math.min(81,Math.floor(age*81))))});
+  GL.sparks.children.forEach(c=>{c.material.size=.05+.02*Math.sin(now/300)});
+  GL.R.render(GL.scene,GL.cam);requestAnimationFrame(tick)}
+
+/* ---------- views ---------- */
+function setView(v){$('#home').classList.toggle('on',v==='home');$('#res').classList.toggle('on',v==='results');$('#load').classList.toggle('on',v==='loading');
+  layoutGL(v);if(v!=='loading'){clearInterval(factT);$('#labs').innerHTML='';if(GL.ok)GL.pinData.forEach(p=>p.lab.remove())}scrollTo(0,0)}
+$('#homeBtn').onclick=()=>{setView('home');if(GL.ok){setPins([]);GL.t.auto=true}};
+const con=$('#console');
+addEventListener('pointermove',e=>{if(!$('#home').classList.contains('on')||RM)return;const r=con.getBoundingClientRect();const x=(e.clientX-(r.left+r.width/2))/innerWidth,y=(e.clientY-(r.top+r.height/2))/innerHeight;
+  con.style.setProperty('--ry',(-10+x*18).toFixed(2)+'deg');con.style.setProperty('--rx',(6-y*14).toFixed(2)+'deg')});
+const EX=['Give me SaaS companies in USA and Canada, employee size 1-50','Fintech startups in London with 11-200 employees','Marketing agencies in Dubai, 10-50 staff','Healthtech companies in Germany and Netherlands, 50-500 employees','E-commerce brands in Australia under 100 employees','AI startups in Bengaluru, 1-50 employees'];
+$('#chips').innerHTML=EX.map((e,i)=>`<button class="chip" data-i="${i}" type="button">${esc(e)}</button>`).join('');
+$('#chips').onclick=e=>{const b=e.target.closest('.chip');if(b){$('#q').value=EX[b.dataset.i];$('#q').focus()}};
+function renderRecent(){const r=store.get('recent',[]);$('#recent').innerHTML=r.length?'Recent: '+r.map((q,i)=>`<button type="button" data-i="${i}">${esc(q.length>48?q.slice(0,46)+'…':q)}</button>`).join(''):'';}
+$('#recent').onclick=e=>{const b=e.target.closest('button');if(b){const r=store.get('recent',[]);$('#q').value=r[b.dataset.i]||'';run($('#q').value)}};
+renderRecent();
+$('#per').value=String(store.get('per',25));$('#sen').value=store.get('sen','top');
+$('#per').onchange=()=>store.set('per',+$('#per').value);$('#sen').onchange=()=>store.set('sen',$('#sen').value);
+$('#sform').onsubmit=e=>{e.preventDefault();run($('#q').value)};
+$('#q').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();run($('#q').value)}};
+$('#mform').onsubmit=e=>{e.preventDefault();run($('#q2').value)};
+
+/* ---------- loader ---------- */
+const STEPS=[['parse','Reading your request'],['map','Plotting target regions'],['co','Searching Apollo for companies'],['dm','Finding decision makers'],['done','Compiling your dashboard']];
+let est=0,t0=0,etaT=0,prog=0;
+function loaderStart(q,per){$('#steps').innerHTML=STEPS.map(s=>`<div class="step" id="st-${s[0]}"><i></i>${esc(s[1])}</div>`).join('');$('#lerr').classList.remove('on');
+  $('#lTitle').textContent='Locating your market…';$('#lQ').textContent='“'+q+'”';est=6+Math.ceil(per/25)*4;t0=performance.now();prog=0;
+  clearInterval(etaT);etaT=setInterval(()=>{const el=(performance.now()-t0)/1000;prog=Math.max(prog,Math.min(.95,el/est*.9));$('#lbar').style.width=(prog*100).toFixed(1)+'%';
+    const left=Math.max(1,Math.round(est-el));$('#eta').textContent=el<est?`Estimated time left: about ${left} s · ${el.toFixed(1)} s elapsed`:`Taking a little longer than usual · ${el.toFixed(1)} s elapsed`},200)}
+const st=(id,c)=>{const e=$('#st-'+id);if(e)e.className='step '+c};
+function loaderFail(msg,stepId){st(stepId,'err');clearInterval(etaT);$('#lTitle').textContent='Search stopped';const b=$('#lerr');
+  b.innerHTML=`<p>${esc(msg)}</p><div class="row"><button class="btn" id="lBack">Back to search</button><button class="btn pri" id="lDemo">See demo results</button></div>`;b.classList.add('on');
+  $('#lBack').onclick=()=>setView('home');$('#lDemo').onclick=()=>{S.p=S.p||localParse(S.q);finish(demoData(),true)}}
+
+/* ---------- state ---------- */
+const S={q:'',p:null,cos:[],page:1,total:0,pages:1,view:'c',demo:false};
+const key=n=>String(n||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function normCo(o,saved){const loc=[o.city,o.state,o.country].filter(Boolean);
+  return {id:o.organization_id||o.id,name:o.name||'Unnamed company',domain:o.primary_domain||o.domain||host(o.website_url),web:o.website_url||(o.primary_domain?'https://'+o.primary_domain:''),
+    li:o.linkedin_url,tw:o.twitter_url,fb:o.facebook_url,phone:(o.primary_phone&&(o.primary_phone.sanitized_number||o.primary_phone.number))||o.sanitized_phone||o.phone||'',
+    emp:o.estimated_num_employees??o.num_employees??null,ind:o.industry||'',kw:Array.isArray(o.keywords)?o.keywords.slice(0,12):[],founded:o.founded_year||null,
+    rev:o.organization_revenue_printed||o.annual_revenue_printed||'',funding:o.total_funding_printed||'',stage:o.latest_funding_stage||'',city:o.city||'',state:o.state||'',country:o.country||'',loc:loc.join(', '),
+    desc:o.short_description||o.seo_description||'',saved:!!saved,people:[],pplLoaded:false,intel:null}}
+const RANK=t=>{t=String(t||'').toLowerCase();if(/founder|owner/.test(t))return 0;if(/\bceo\b|chief executive|president/.test(t))return 1;if(/chief|\bc[a-z]o\b/.test(t))return 2;if(/\bvp\b|vice president/.test(t))return 3;if(/head/.test(t))return 4;if(/director/.test(t))return 5;return 6};
+function normP(p){return {id:p.id,first:p.first_name||'',last:p.last_name||'',lastObf:p.last_name_obfuscated||'',name:p.name||[p.first_name,p.last_name||p.last_name_obfuscated].filter(Boolean).join(' '),
+  title:p.title||'',org:(p.organization&&p.organization.name)||p.organization_name||'',orgId:p.organization_id||(p.organization&&p.organization.id)||'',
+  email:p.email&&!/email_not_unlocked|domain\.com$/.test(p.email)?p.email:'',emailStatus:p.email_status||'',li:p.linkedin_url||'',hasEmail:!!p.has_email,hasPhone:p.has_direct_phone==='Yes'||p.has_direct_phone===true,
+  phones:(p.phone_numbers||[]).map(x=>({n:x.sanitized_number||x.raw_number,type:x.type||x.type_cd||'',dnc:x.dnc_status_cd||''})).filter(x=>x.n),loc:[p.city,p.state,p.country].filter(Boolean).join(', '),busy:''}}
+
+/* ---------- pipeline ---------- */
+let running=false;
+async function run(q){
+  q=String(q||'').trim();if(!q||running)return;
+  const per=+$('#per').value||25;
+  if(mode!=='live'){const ok=await ask('Apollo is not reachable here','<p>This view cannot use your Apollo connector, so live search will not run. Open the page on claude.ai with the Apollo.io connector added to search real data. You can still explore the dashboard with clearly marked demo companies.</p>','See demo results');
+    if(ok){S.q=q;const p=localParse(q);S.p=p;setView('loading');loaderStart(q,10);setPins(p.pins);startFacts(p.regions);for(const s of STEPS){st(s[0],'act');await sleep(RM?50:1300);st(s[0],'done')}finish(demoData(),true)}return}
+  if(!store.get('noAsk',false)){const ok=await ask('Before Apollo searches',`<ul><li>Company search: <b>1 Apollo credit</b> per page of up to ${per} companies (free if nothing matches).</li><li>Decision-maker search: no credits.</li><li>Emails and phone numbers: credits are used only when you click Reveal on a person.</li></ul><label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute)"><input type="checkbox" id="noAsk"> Don't ask again on this device</label>`,'Search · 1 credit');
+    if(!ok)return;if($('#noAsk')&&$('#noAsk').checked)store.set('noAsk',true)}
+  running=true;S.q=q;S.page=1;S.demo=false;const r=store.get('recent',[]).filter(x=>x!==q);r.unshift(q);store.set('recent',r.slice(0,6));renderRecent();
+  setView('loading');loaderStart(q,per);
+  let p=localParse(q);st('parse','act');setPins(p.pins);startFacts(p.regions);
+  if(sample){try{const a=await Promise.race([sample.json(PARSE(q),{modelTier:'quick'}),sleep(14000).then(()=>null)]);p=merge(p,a)}catch(e){}}
+  if(!p.tags.length&&!p.locs.length){running=false;loaderFail('I could not find an industry, keyword or place in that request. Try something like "SaaS companies in USA and Canada, 1-50 employees".','parse');return}
+  S.p=p;st('parse','done');st('map','act');setPins(p.pins);startFacts(p.regions);$('#lTitle').textContent=p.summary||'Locating your market…';await sleep(RM?100:1400);st('map','done');
+  st('co','act');
+  try{await fetchCompanies(1,per)}catch(e){running=false;loaderFail(errText(e),'co');return}
+  st('co','done');
+  if(!S.cos.length){running=false;loaderFail('Apollo found no companies for these filters: '+filtersText(p)+'. Try a broader keyword, a wider size range, or another region. No credit was used.','co');return}
+  st('dm','act');$('#lTitle').textContent=`Found ${fmt(S.total)} companies · finding decision makers`;
+  try{await fetchPeople(S.cos)}catch(e){toast('Decision makers could not be loaded: '+errText(e))}
+  st('dm','done');st('done','act');const el=performance.now()-t0;if(el<6500&&!RM)await sleep(6500-el);
+  st('done','done');running=false;finish(null,false)}
+function filtersText(p){return [p.tags.length?'keywords '+p.tags.join(', '):'',p.locs.length?'in '+p.locs.join(', '):'',p.sizes.length?p.sizes.map(s=>s.replace(',','–')).join(', ')+' employees':''].filter(Boolean).join('; ')}
+async function fetchCompanies(page,per){const p=S.p;const inp={page,per_page:per};
+  if(p.locs.length)inp.organization_locations=p.locs;if(p.sizes.length)inp.organization_num_employees_ranges=p.sizes;if(p.tags.length)inp.q_organization_keyword_tags=p.tags;
+  if(p.revenue_min||p.revenue_max)inp.revenue_range={...(p.revenue_min?{min:p.revenue_min}:{}),...(p.revenue_max?{max:p.revenue_max}:{})};
+  if(p.founded_min||p.founded_max)inp.organization_founded_year_range={...(p.founded_min?{min:p.founded_min}:{}),...(p.founded_max?{max:p.founded_max}:{})};
+  const pl=await call('apollo_mixed_companies_search',inp)||{};
+  const list=[...(pl.accounts||[]).map(o=>normCo(o,true)),...(pl.organizations||[]).map(o=>normCo(o,false))];
+  const seen=new Set(S.cos.map(c=>c.id));const fresh=list.filter(c=>c.id&&!seen.has(c.id));
+  if(page===1)S.cos=fresh;else S.cos.push(...fresh);
+  const pg=pl.pagination||{};S.total=pg.total_entries??pl.total_entries??S.cos.length;S.pages=pg.total_pages||Math.ceil(S.total/per)||1;S.page=page;
+  if(fresh.length)addCred(1);return fresh}
+async function fetchPeople(cos){const p=S.p;const ids=cos.map(c=>c.id).filter(id=>/^[a-f0-9]{24}$/.test(id));if(!ids.length)return;
+  const byName=new Map(cos.map(c=>[key(c.name),c])),byId=new Map(cos.map(c=>[c.id,c]));
+  for(let i=0;i<ids.length;i+=50){const chunk=ids.slice(i,i+50);
+    for(let page=1;page<=2;page++){const inp={organization_ids:chunk,per_page:100,page,referenced:true};
+      if(p.titles.length)inp.person_titles=p.titles;else inp.person_seniorities=SEN[$('#sen').value]||SEN.top;
+      const pl=await call('apollo_mixed_people_api_search',inp)||{};const ppl=[...(pl.people||[]),...(pl.contacts||[])];
+      ppl.forEach(x=>{const n=normP(x);const c=byId.get(n.orgId)||byName.get(key(n.org));if(c&&!c.people.some(y=>y.id===n.id))c.people.push(n)});
+      if(ppl.length<100)break}}
+  cos.forEach(c=>{c.pplLoaded=true;c.people.sort((a,b)=>RANK(a.title)-RANK(b.title))})}
+function finish(demo,isDemo){clearInterval(etaT);running=false;if(demo){S.cos=demo;S.total=demo.length;S.pages=1;S.demo=true;S.p=S.p||localParse(S.q)}
+  $('#lbar').style.width='100%';setView('results');setSparks(S.cos);if(GL.ok)GL.t.auto=true;render()}
+
+/* ---------- render ---------- */
+const HUES=['#3ee6ff','#ff5a7a','#ffc15a','#5cf2a8','#a98bff','#7fb2ff'];
+const hue=s=>HUES[[...String(s)].reduce((a,c)=>a+c.charCodeAt(0),0)%HUES.length];
+const ini=s=>String(s||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+function visible(){const f=$('#flt').value.trim().toLowerCase();let l=S.cos.filter(c=>!f||[c.name,c.domain,c.loc,c.ind,c.kw.join(' '),c.people.map(p=>p.name+' '+p.title).join(' ')].join(' ').toLowerCase().includes(f));
+  const s=$('#sort').value;const by={name:(a,b)=>a.name.localeCompare(b.name),emp:(a,b)=>(b.emp||0)-(a.emp||0),empA:(a,b)=>(a.emp||1e9)-(b.emp||1e9),new:(a,b)=>(b.founded||0)-(a.founded||0),dm:(a,b)=>b.people.length-a.people.length}[s];
+  return by?l.slice().sort(by):l}
+function render(){const p=S.p||{tags:[],locs:[],sizes:[]};
+  $('#rTitle').innerHTML=(S.demo?'<span class="demo">Demo data</span> ':'')+esc(`${fmt(S.total)} companies match`);
+  $('#rQ').textContent='“'+S.q+'” · '+filtersText(p);$('#q2').value='';
+  const dm=S.cos.reduce((a,c)=>a+c.people.length,0),ctry=new Set(S.cos.map(c=>c.country).filter(Boolean)).size,emps=S.cos.map(c=>c.emp).filter(Number.isFinite);
+  $('#kpis').innerHTML=[[fmt(S.cos.length),`companies loaded of ${fmt(S.total)}`],[fmt(dm),'decision makers found'],[fmt(ctry),ctry===1?'country':'countries'],[emps.length?fmt(Math.round(emps.reduce((a,b)=>a+b,0)/emps.length)):'—','average employees']]
+    .map(k=>`<div class="kpi"><b>${k[0]}</b><span>${esc(k[1])}</span></div>`).join('');
+  $('#vC').classList.toggle('on',S.view==='c');$('#vP').classList.toggle('on',S.view==='p');
+  const L=visible();const out=$('#out');
+  if(!L.length){out.innerHTML='<div class="empty">No companies match this filter.</div>'}
+  else if(S.view==='c'){out.innerHTML='<div class="grid">'+L.map((c,i)=>`<button class="card" data-id="${esc(c.id)}" style="animation-delay:${Math.min(i,24)*45}ms">
+    <div class="hd"><div class="logo" style="background:${hue(c.name)}">${esc(ini(c.name))}</div><div><h3>${esc(c.name)}</h3><div class="dom">${esc(c.domain||'No website on file')}</div></div></div>
+    <div class="meta">${c.loc?`<span class="tag">${esc(c.loc)}</span>`:''}${c.emp?`<span class="tag">${fmt(c.emp)} employees</span>`:''}${c.ind?`<span class="tag">${esc(c.ind)}</span>`:''}${c.founded?`<span class="tag">Founded ${esc(c.founded)}</span>`:''}${c.saved?'<span class="tag">In your Apollo accounts</span>':''}</div>
+    ${c.desc?`<p class="desc">${esc(c.desc)}</p>`:''}
+    <div class="dms">${c.people.slice(0,4).map(p=>`<span class="av" style="background:${hue(p.name)}33">${esc(ini(p.name))}</span>`).join('')}<span>${c.people.length?`${c.people.length} decision maker${c.people.length>1?'s':''} · ${esc(c.people[0].title||'')}`:(c.pplLoaded?'No decision makers found':'Decision makers load on open')}</span></div></button>`).join('')+'</div>'}
+  else{const rows=[];L.forEach(c=>c.people.forEach(p=>rows.push([c,p])));
+    out.innerHTML=rows.length?`<div class="tablewrap"><table class="stack"><thead><tr><th>Name</th><th>Title</th><th>Company</th><th>LinkedIn</th><th>Email</th><th>Phone</th><th></th></tr></thead><tbody>${rows.map(([c,p])=>`<tr><td>${esc(p.name)}</td><td>${esc(p.title)}</td><td>${esc(c.name)}</td><td>${liBtn(p,c)}</td><td>${p.email?`<code>${esc(p.email)}</code>`:'—'}</td><td>${p.phones.length?esc(p.phones.map(x=>x.n+(x.dnc==='found'?' (Do Not Call)':'')).join(', ')):'—'}</td><td><button class="btn" data-open="${esc(c.id)}">Open</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No decision makers loaded yet.</div>'}
+  const m=$('#more');m.innerHTML=(!S.demo&&S.page<S.pages)?`<button class="btn pri" id="nextPg">Load ${$('#per').value} more companies · 1 credit</button>`:'';
+  if($('#nextPg'))$('#nextPg').onclick=loadMore}
+async function loadMore(){const b=$('#nextPg');b.disabled=true;b.textContent='Loading…';
+  try{const fresh=await fetchCompanies(S.page+1,+$('#per').value||25);await fetchPeople(fresh);setSparks(S.cos);render();toast(`Added ${fresh.length} companies`)}catch(e){toast(errText(e));b.disabled=false;b.textContent='Try again'}}
+$('#vC').onclick=()=>{S.view='c';render()};$('#vP').onclick=()=>{S.view='p';render()};
+$('#flt').oninput=render;$('#sort').onchange=render;
+$('#out').addEventListener('click',e=>{const c=e.target.closest('.card,[data-open]');if(c)openCo(c.dataset.id||c.dataset.open)});
+$('#out').addEventListener('pointermove',e=>{if(RM)return;const c=e.target.closest('.card');if(!c)return;const r=c.getBoundingClientRect();
+  c.style.setProperty('--ry',((e.clientX-r.left)/r.width-.5)*14+'deg');c.style.setProperty('--rx',(.5-(e.clientY-r.top)/r.height)*12+'deg')});
+$('#out').addEventListener('pointerout',e=>{const c=e.target.closest('.card');if(c&&!c.contains(e.relatedTarget)){c.style.setProperty('--rx','0deg');c.style.setProperty('--ry','0deg')}});
+
+/* ---------- drawer ---------- */
+let cur=null;
+function openCo(id){cur=S.cos.find(c=>c.id===id);if(!cur)return;drawCo();$('#drawer').classList.add('on');$('#scrim').classList.add('on');setTimeout(()=>$('.dx')&&$('.dx').focus(),300)}
+function closeCo(){$('#drawer').classList.remove('on');$('#scrim').classList.remove('on');cur=null}
+$('#scrim').onclick=closeCo;addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#modal').classList.contains('on'))return;closeCo()}});
+function drawCo(){const c=cur;if(!c)return;const L=[['Website',surl(c.web)],['LinkedIn',surl(c.li)],['X / Twitter',surl(c.tw)],['Facebook',surl(c.fb)]].filter(x=>x[1]);
+  const unrevealed=c.people.filter(p=>!p.email&&p.id&&!S.demo);
+  $('#drawer').innerHTML=`<button class="dx" aria-label="Close">×</button>
+  <div style="display:flex;gap:14px;align-items:center;margin-right:56px"><div class="logo" style="background:${hue(c.name)};width:56px;height:56px;font-size:22px">${esc(ini(c.name))}</div><div><h2 style="margin:0;font-size:28px;line-height:1.1">${esc(c.name)}</h2><div class="note">${esc(c.domain||'')}</div></div></div>
+  ${S.demo?'<p><span class="demo">Demo data</span> Fictional company for previewing the layout.</p>':''}
+  ${c.desc?`<p style="color:#c6d8ef">${esc(c.desc)}</p>`:''}
+  <div class="dgrid">${[['Headquarters',c.loc],['Employees',c.emp?fmt(c.emp):''],['Industry',c.ind],['Founded',c.founded],['Revenue',c.rev],['Company phone',c.phone],['Total funding',c.funding],['Latest round',c.stage]].filter(x=>x[1]).map(x=>`<div><span>${esc(x[0])}</span><b>${esc(x[1])}</b></div>`).join('')}</div>
+  ${L.length?`<div class="links">${L.map(x=>`<a class="btn" href="${esc(x[1])}" target="_blank" rel="noopener">${esc(x[0])}</a>`).join('')}</div>`:''}
+  ${c.kw.length?`<div class="meta" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:14px">${c.kw.map(k=>`<span class="tag">${esc(k)}</span>`).join('')}</div>`:''}
+  <div class="sec"><h3>Decision makers <span class="note">${c.people.length} found</span>${unrevealed.length?`<button class="btn" id="revAll">Reveal ${Math.min(10,unrevealed.length)} emails · up to ${Math.min(10,unrevealed.length)} credits</button>`:''}</h3>
+   ${c.people.length?c.people.map((p,i)=>personHTML(p,i)).join(''):`<p class="note">${c.pplLoaded?'Apollo has no matching decision makers for this company.':'Loading…'}</p>`}
+   ${!S.demo?`<div class="links"><button class="btn" id="morePpl">Search all seniorities at this company</button>${c.people.some(p=>!liOf(p,c).exact)?'<button class="btn li" id="findLI"><i>in</i>Find exact LinkedIn profiles · web search, no Apollo credits</button>':''}</div>`:''}</div>
+  <div class="sec intel"><h3>Web research</h3><div id="intel">${intelHTML(c)}</div></div>`;
+  $('.dx').onclick=closeCo;
+  $$('#drawer [data-em]').forEach(b=>b.onclick=()=>revealEmail([c.people[+b.dataset.em]]));
+  $$('#drawer [data-ph]').forEach(b=>b.onclick=()=>revealPhone(c.people[+b.dataset.ph]));
+  $$('#drawer [data-cp]').forEach(b=>b.onclick=()=>{navigator.clipboard.writeText(b.dataset.cp).then(()=>toast('Copied'),()=>toast('Copy blocked: select the text instead'))});
+  if($('#revAll'))$('#revAll').onclick=()=>revealEmail(unrevealed.slice(0,10));
+  if($('#morePpl'))$('#morePpl').onclick=moreP;
+  if($('#findLI'))$('#findLI').onclick=()=>findLI(c);
+  if($('#runIntel'))$('#runIntel').onclick=runIntel}
+function personHTML(p,i){const ph=p.phones.map(x=>`${x.dnc==='found'?'<span class="dnc">⚠️ Do Not Call: this number is on a Do Not Call registry. Check telemarketing rules (such as the TCPA) before dialing and do not call without a separate legal basis.</span>':''}<code>${esc(x.n)}</code>${x.type?` <span class="note">${esc(String(x.type).replace(/_/g,' '))}${x.dnc==='found'?' (Do Not Call)':''}</span>`:''} <button class="btn" data-cp="${esc(x.n)}">Copy</button>`).join(' ');
+  return `<div class="person"><div class="nm">${esc(p.name)}</div><div class="tt">${esc(p.title)}${p.loc?' · '+esc(p.loc):''}</div><div class="ct">
+  ${p.email?`<code>${esc(p.email)}</code>${p.emailStatus?`<span class="note">${esc(p.emailStatus)}</span>`:''}<button class="btn" data-cp="${esc(p.email)}">Copy</button>`:(S.demo?'<span class="note">Email hidden in demo</span>':`<button class="btn" data-em="${i}" ${p.busy?'disabled':''}>${p.busy==='em'?'Revealing…':'Reveal email · 1 credit'}</button>`)}
+  ${ph||(S.demo?'':`<button class="btn" data-ph="${i}" ${p.busy?'disabled':''}>${p.busy==='ph'?(p.phState||'Revealing phone…'):'Reveal phone · extra credits'}</button>`)}
+  ${liBtn(p,cur)}</div>${p.phNote?`<div class="note" style="margin-top:6px">${esc(p.phNote)}</div>`:''}</div>`}
+/* ---------- LinkedIn ---------- */
+const realLast=p=>p.last&&!/\*/.test(p.last)?p.last:'';
+const firstOf=p=>p.first||String(p.name||'').split(' ')[0]||'';
+function liOf(p,c){const u=surl(p.li);if(u&&/linkedin\.com\//i.test(u))return {u,src:p.liSrc||'Apollo',exact:true};
+  return {u:'https://www.linkedin.com/search/results/people/?keywords='+encodeURIComponent([firstOf(p),realLast(p),c&&c.name].filter(Boolean).join(' ')),src:'LinkedIn search link',exact:false}}
+function liBtn(p,c){const l=liOf(p,c);if(p.busy==='li')return '<button class="btn" disabled>Finding LinkedIn…</button>';
+  const t=l.exact?(l.src==='Apollo'?'Profile':'Profile (web match)'):'Search LinkedIn';
+  return `<a class="btn li ${l.exact?(l.src==='Apollo'?'exact':'exact guess'):''}" href="${esc(l.u)}" target="_blank" rel="noopener" aria-label="${esc('LinkedIn: '+t+' for '+p.name)}" title="${l.exact?'LinkedIn profile · from '+esc(l.src):'Opens a LinkedIn people search for this name and company'}"><i aria-hidden="true">in</i>${t}</a>`}
+function urlsIn(o,acc=[]){if(!o||typeof o!=='object')return acc;if(Array.isArray(o)){o.forEach(x=>urlsIn(x,acc));return acc}
+  if(typeof o.url==='string')acc.push({url:o.url,blob:JSON.stringify(o).toLowerCase()});for(const k in o)if(o[k]&&typeof o[k]==='object')urlsIn(o[k],acc);return acc}
+async function findLI(c){if(!mcp||S.demo)return;const list=c.people.filter(p=>!liOf(p,c).exact).slice(0,10);if(!list.length){toast('Every decision maker here already has a profile link');return}
+  list.forEach(p=>p.busy='li');drawCo();let got=0,fail=null;
+  const coWord=String(c.name||'').toLowerCase().split(/[^a-z0-9]+/).find(w=>w.length>2)||'';
+  await Promise.all(list.map(async p=>{const f=firstOf(p),l=realLast(p);
+    try{const r=await mcp.callTool(TF,'search',{query:`site:linkedin.com/in ${f} ${l} "${c.name}" ${p.title||''}`.replace(/\s+/g,' ').trim(),purpose:'Find the public LinkedIn profile of a B2B decision maker'});
+      const fl=f.toLowerCase(),ll=l.toLowerCase(),li0=(p.lastObf||'')[0];
+      const hit=urlsIn(r&&r.payload).find(h=>/^https:\/\/([a-z]{2,3}\.)?(www\.)?linkedin\.com\/in\//i.test(h.url)&&h.blob.includes(fl)&&(ll?h.blob.includes(ll):true)&&(coWord?h.blob.includes(coWord):true)&&(!ll&&li0?new RegExp(fl.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+'+li0.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).test(h.blob):true));
+      if(hit){p.li=hit.url.split('?')[0];p.liSrc='Web search';got++}}catch(e){fail=e}}));
+  list.forEach(p=>p.busy='');drawCo();if(S.view==='p')render();
+  toast(fail&&!got?(fail.code==='server_not_connected'?'Add the TinyFish connector in claude.ai Settings → Connectors to find profiles.':errText(fail)):`Found ${got} of ${list.length} profiles. Web matches can be wrong, so check before outreach`)}
+function applyMatch(p,m){if(!m)return;if(m.email)p.email=m.email;if(m.email_status)p.emailStatus=m.email_status;if(m.last_name)p.last=m.last_name;if(m.name)p.name=m.name;if(m.linkedin_url){p.li=m.linkedin_url;p.liSrc='Apollo'}
+  const ph=(m.phone_numbers||[]).map(x=>({n:x.sanitized_number||x.raw_number,type:x.type||x.type_cd||'',dnc:x.dnc_status_cd||''})).filter(x=>x.n);if(ph.length)p.phones=ph;
+  if(!p.loc)p.loc=[m.city,m.state,m.country].filter(Boolean).join(', ')}
+async function revealEmail(list){list=list.filter(p=>p&&p.id);if(!list.length)return;
+  if(list.length>1&&!await ask('Reveal emails',`<p>This will enrich ${list.length} people and use up to ${list.length} Apollo credits (1 per match, none if no match is found).</p>`,'Reveal'))return;
+  list.forEach(p=>p.busy='em');drawCo();
+  try{const pl=await call('apollo_people_bulk_match',{details:list.map(p=>({id:p.id}))})||{};const ms=pl.matches||pl.people||[];let got=0;
+    list.forEach(p=>{const m=ms.find(x=>x&&x.id===p.id);if(m){applyMatch(p,m);got++}else if(!p.email)p.phNote='Apollo found no email for this person.'});addCred(got);
+    toast(`${got} of ${list.length} matched`)}catch(e){toast(errText(e))}
+  list.forEach(p=>p.busy='');drawCo();if(S.view==='p')render()}
+function collectPhones(o,acc=[],type=''){if(!o||typeof o!=='object')return acc;if(Array.isArray(o)){o.forEach(x=>collectPhones(x,acc,type));return acc}
+  const n=o.sanitized_number||o.raw_number||o.number;if(typeof n==='string'&&/\d{6,}/.test(n)){acc.push({n,type:o.type||o.type_cd||type,dnc:o.dnc_status_cd||''});return acc}
+  for(const k in o)collectPhones(o[k],acc,/phone/.test(k)?k:type);return acc}
+async function revealPhone(p){if(!p||!p.id)return;
+  if(!await ask('Reveal phone number','<p>This will enrich 1 person and use up to 1 credit, plus additional credits if a phone number is revealed (no charge if none is found). Apollo can take up to a minute to return phone numbers.</p>','Reveal phone'))return;
+  p.busy='ph';p.phState='Requesting…';p.phNote='';drawCo();
+  try{const pl=await call('apollo_people_bulk_match',{details:[{id:p.id}],reveal_phone_number:true})||{};const m=(pl.matches||[])[0];if(m){applyMatch(p,m);addCred(1)}
+    const rid=pl.request_id||(pl.waterfall&&pl.waterfall.request_id);
+    if(rid){for(let i=1;i<=6;i++){p.phState=`Waiting for Apollo… ${i}/6`;if(cur)drawCo();await sleep(10000);
+      try{const r=await call('apollo_webhook_result_show',{request_id:String(rid)})||{};if(r.status==='failed'){p.phNote='Apollo attempted the phone reveal but it failed. No credits were charged for the reveal.';break}
+        const ph=collectPhones(r.people||r.result||r);const uniq=[...new Map(ph.map(x=>[x.n,x])).values()];
+        if(r.status==='success'||uniq.length){if(uniq.length)p.phones=uniq;else p.phNote='Apollo has no phone number on file for this person.';break}}
+      catch(e){if(e&&e.code&&e.code!=='tool_error'){p.phNote=errText(e);break}}
+      if(i===6)p.phNote='Still processing at Apollo. Credits are charged only for numbers found; try Reveal phone again later. Request ID: '+rid}}
+    else if(!p.phones.length)p.phNote='Apollo returned no phone request for this person.'}
+  catch(e){p.phNote=errText(e)}
+  p.busy='';p.phState='';if(cur)drawCo();if(S.view==='p')render()}
+async function moreP(){const c=cur,b=$('#morePpl');b.disabled=true;b.textContent='Searching…';
+  try{const pl=await call('apollo_mixed_people_api_search',{organization_ids:[c.id],per_page:50,referenced:true})||{};
+    (pl.people||[]).map(normP).forEach(n=>{if(!c.people.some(y=>y.id===n.id))c.people.push(n)});c.people.sort((a,b)=>RANK(a.title)-RANK(b.title));c.pplLoaded=true;toast(`${c.people.length} people at ${c.name}`)}
+  catch(e){toast(errText(e))}if(cur===c)drawCo();render()}
+
+/* ---------- web research (TinyFish + Claude) ---------- */
+function intelHTML(c){const I=c.intel;if(S.demo)return'<p class="note">Web research runs on live results only.</p>';
+  if(!I)return`<p class="note">Reads ${esc(c.domain||'the company website')} and searches the web for reviews and recent news (G2, Capterra, Trustpilot, Google results, press), then summarises them.</p><button class="btn pri" id="runIntel">Research this company</button>`;
+  if(I.busy)return'<p class="note">Reading the website and searching reviews… this takes 15–40 s.</p>';
+  if(I.err)return`<p class="note">${esc(I.err)}</p><button class="btn" id="runIntel">Try again</button>`;
+  const s=I.sum||{};const row=(k,v)=>v?`<p><b>${esc(k)}:</b> ${esc(Array.isArray(v)?v.join('; '):v)}</p>`:'';
+  return row('What they do',s.about)+row('Products and pricing',s.offering)+row('Who they sell to',s.customers)+row('Review sentiment',s.sentiment)+row('What reviewers say',s.reviews)+row('Recent signals',s.signals)+row('Outreach angle',s.angle)+
+   (I.src.length?`<p class="note" style="margin-top:10px">Sources</p><div class="links">${I.src.slice(0,8).map(u=>`<a class="btn" href="${esc(u.url)}" target="_blank" rel="noopener">${esc(u.t.slice(0,40))}</a>`).join('')}</div>`:'')}
+async function runIntel(){const c=cur;if(!c)return;c.intel={busy:true};drawCo();
+  const tasks=[mcp.callTool(TF,'search',{query:`"${c.name}" ${c.domain||''} reviews`,purpose:'B2B prospect research: customer reviews and reputation'}),
+    mcp.callTool(TF,'search',{query:`"${c.name}" ${c.domain||''}`,domain_type:'news',purpose:'B2B prospect research: recent company news'})];
+  if(surl(c.web))tasks.push(mcp.callTool(TF,'fetch_content',{urls:[surl(c.web)],format:'markdown',per_url_timeout_ms:40000,purpose:'Understand what this company sells'}));
+  const rs=await Promise.allSettled(tasks);const ok=rs.filter(r=>r.status==='fulfilled').map(r=>r.value.payload);
+  if(!ok.length){const e=rs[0].reason;c.intel={err:(e&&e.code==='server_not_connected')?'Add the TinyFish connector in claude.ai Settings → Connectors to research companies on the web.':errText(e)};if(cur===c)drawCo();return}
+  const src=[];const walk=o=>{if(!o||typeof o!=='object')return;if(Array.isArray(o))return o.forEach(walk);if(typeof o.url==='string'&&surl(o.url)===o.url&&!src.some(s=>s.url===o.url))src.push({url:o.url,t:String(o.title||host(o.url))});for(const k in o)if(typeof o[k]==='object')walk(o[k])};ok.forEach(walk);
+  const text=ok.map(x=>typeof x==='string'?x:JSON.stringify(x)).join('\n\n').slice(0,24000);let sum=null;
+  if(sample){try{sum=await sample.json(`You are a B2B sales researcher. Using ONLY the web material below about the company "${c.name}" (${c.domain||'no domain'}), reply with JSON only:
+{"about":"one sentence","offering":"products, plans or pricing if stated","customers":"who they sell to","sentiment":"positive, mixed, negative or unknown, with average rating if one is stated","reviews":"2-3 short themes from customer reviews, or 'No reviews found'","signals":["up to 3 recent news or hiring signals with dates if given"],"angle":"one sentence outreach angle grounded in the material"}
+Say "unknown" for anything the material does not state. Never invent ratings, numbers or names.
+MATERIAL:
+${text}`,{modelTier:'default'})}catch(e){}}
+  if(!sum)sum={about:'Summary unavailable in this view. Open the sources below.'};c.intel={sum,src};if(cur===c)drawCo()}
+
+/* ---------- export ---------- */
+function csv(){const H=['Company','Domain','Website','Company phone','Industry','Employees','Founded','Revenue','HQ','Company LinkedIn','Person','Title','Email','Email status','Phones','Person LinkedIn','LinkedIn source'];
+  const q=v=>{v=String(v??'');return /[",\n]/.test(v)||/^[=+\-@]/.test(v)?'"'+v.replace(/^([=+\-@])/,"'$1").replace(/"/g,'""')+'"':v};const rows=[H];
+  visible().forEach(c=>{const base=[c.name,c.domain,surl(c.web),c.phone,c.ind,c.emp,c.founded,c.rev,c.loc,surl(c.li)];
+    if(!c.people.length)rows.push([...base,'','','','','','','']);c.people.forEach(p=>{const l=liOf(p,c);rows.push([...base,p.name,p.title,p.email,p.emailStatus,p.phones.map(x=>x.n+(x.dnc==='found'?' (DNC)':'')).join(' | '),l.u,l.src])})});
+  return rows.map(r=>r.map(q).join(',')).join('\n')}
+$('#csvCopy').onclick=()=>navigator.clipboard.writeText(csv()).then(()=>toast('CSV copied: paste it into a spreadsheet'),()=>toast('Copy was blocked by the browser'));
+$('#csvDl').onclick=async()=>{if(!downloads)return;try{await downloads.save({filename:'lead-globe-'+key(S.q).slice(0,30)+'.csv',data:new Blob([csv()],{type:'text/csv'})});toast('Download started')}catch(e){toast('Download was not saved')}};
+
+/* ---------- demo ---------- */
+function demoData(){const D=[['Northbeam Ledger','northbeam-ledger.example','Austin','Texas','United States',34,'Accounting software',2019,'Bookkeeping automation for agencies and studios.'],
+ ['Clearpine Analytics','clearpine.example','Toronto','Ontario','Canada',18,'Computer software',2021,'Self-serve analytics for Shopify brands.'],
+ ['Harbor Shift','harborshift.example','Seattle','Washington','United States',42,'Information technology & services',2017,'Shift scheduling for clinics and dental groups.'],
+ ['Quill & Kettle','quillkettle.example','Vancouver','British Columbia','Canada',9,'Computer software',2022,'Proposal software for independent consultants.'],
+ ['Signalcraft','signalcraft.example','Boston','Massachusetts','United States',27,'Marketing & advertising',2020,'Intent data for B2B marketing teams.'],
+ ['Lumen Ops','lumenops.example','Montreal','Quebec','Canada',15,'Computer software',2018,'Incident management for small DevOps teams.']];
+  const T=[['Avery','Founder & CEO'],['Jordan','CTO'],['Riley','VP Sales'],['Sam','Head of Marketing']];
+  return D.map((d,i)=>({id:'demo'+i,name:d[0],domain:d[1],web:'',li:'',tw:'',fb:'',phone:'',emp:d[5],ind:d[6],kw:['saas','b2b'],founded:d[7],rev:'',funding:'',stage:'',city:d[2],state:d[3],country:d[4],loc:`${d[2]}, ${d[3]}, ${d[4]}`,desc:d[8],saved:false,pplLoaded:true,intel:null,
+    people:T.slice(0,2+(i%3)).map((t,j)=>({id:'',first:t[0],last:'',lastObf:'',name:t[0]+' '+'ABCDEFGHJK'[(i+j)%10]+'.',title:t[1],org:d[0],email:'',emailStatus:'',li:'',phones:[],loc:'',busy:''}))}))}
+
+initGlobe();layoutGL('home');
+}
+</script>
+</body>
+</html>
